@@ -1,0 +1,97 @@
+import { z } from "zod";
+import { currencyCodeSchema, timezoneSchema } from "./region";
+import { branchTaxSettingsSchema } from "./tax";
+
+// The restaurant's brand name renders in the app shell's top-of-sidebar
+// header (fixed-width column, next to the logo) — a name much past this
+// starts wrapping/truncating there, so the settings form enforces the same
+// limit the layout was built around rather than letting it overflow.
+export const RESTAURANT_NAME_MAX_LENGTH = 40;
+
+export const restaurantSettingsSchema = z.object({
+  name: z.string().min(1).max(RESTAURANT_NAME_MAX_LENGTH).optional(),
+  legalName: z.string().optional(),
+  // Shown in place of the product logo in the app shell header and on the
+  // login screen once set. Square, ~256x256px+ PNG/SVG with a transparent
+  // background reads best in that slot — see the settings page hint text.
+  logoUrl: z.string().max(2048).optional().nullable(),
+  currency: currencyCodeSchema.optional(),
+  timezone: timezoneSchema.optional(),
+  // UPI id such as "name@okbank" (VPA format per NPCI: handle@psp).
+  upiVpa: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,64}$/, "Enter a valid UPI id like name@bank")
+    .optional()
+    .nullable(),
+  upiPayeeName: z.string().trim().max(60).optional().nullable(),
+  // Local QR scheme for non-UPI countries; validated against country/currency
+  // and the account's own format on the server (qr-schemes.ts).
+  qrScheme: z.enum(["UPI", "PIX", "EPC", "QRIS"]).optional().nullable(),
+  qrAccount: z.string().trim().max(512).optional().nullable(),
+  qrPayeeCity: z.string().trim().max(40).optional().nullable(),
+  loyaltyPointValue: z.coerce.number().min(0).optional(),
+  loyaltyEarnPerCurrency: z.coerce.number().int().positive().optional(),
+  referralEnabled: z.boolean().optional(),
+  referralSharerPoints: z.coerce.number().int().min(0).max(100000).optional(),
+  referralReferredPoints: z.coerce.number().int().min(0).max(100000).optional(),
+  referralMinPurchase: z.coerce.number().min(0).max(1000000).optional(),
+  onlineMinOrderAmount: z.coerce.number().min(0).max(1000000).optional(),
+  // Website / app-ordering prices: PERCENT or AMOUNT, negative = cheaper, positive = costlier.
+  onlinePriceAdjustKind: z.enum(["PERCENT", "AMOUNT"]).optional(),
+  onlinePriceAdjustValue: z.coerce.number().min(-100000).max(100000).optional(),
+  maxManualDiscountPercent: z.coerce.number().min(0).max(100).optional(),
+  requireDiscountReason: z.boolean().optional(),
+});
+export type RestaurantSettingsDto = z.infer<typeof restaurantSettingsSchema>;
+
+export const branchSettingsSchema = z.object({
+  name: z.string().min(1).optional(),
+  address: z.string().optional(),
+  phone: z.string().optional(),
+  gstNumber: z.string().optional(),
+  // Multi-region tax config — see tax.ts for the regime presets this
+  // pairs with (label, default mode, CGST/SGST split).
+  ...branchTaxSettingsSchema.shape,
+  // Service charge: percent of the discounted subtotal plus a flat amount,
+  // snapshotted per order. Zero (the default) means no charge.
+  serviceChargePercent: z.number().min(0).max(100).optional(),
+  serviceChargeFlat: z.number().min(0).optional(),
+  // Online order / table-booking handling (false = staff accept manually).
+  autoConfirmOrders: z.boolean().optional(),
+  autoConfirmReservations: z.boolean().optional(),
+  reservationEmailsEnabled: z.boolean().optional(),
+  reservationRemindersEnabled: z.boolean().optional(),
+  reservationReminderLeadHours: z.number().int().min(1).max(168).optional(),
+  // Kitchen ticket mode: KDS (default, generates kitchen tickets) or BILL_ONLY
+  // (counter service — no kitchen tickets for ANY channel, orders are bills only).
+  ticketMode: z.enum(["KDS", "BILL_ONLY"]).optional(),
+  // Fast kitchen flow (KDS branches): NEW tickets may jump straight to
+  // PREPARING ("Start cooking") instead of ACCEPTED first.
+  kdsFastFlow: z.boolean().optional(),
+  // Emergency stop for customer-facing ordering (kiosk + table QR). Staff POS
+  // is unaffected; the guest pages show a "temporarily unavailable" message.
+  customerOrderingPaused: z.boolean().optional(),
+  // Self-service kiosk: which service-mode buttons the start screen offers.
+  kioskDineInEnabled: z.boolean().optional(),
+  kioskTakeawayEnabled: z.boolean().optional(),
+  // Thermal printer (direct ESC/POS): paper, code page and column override.
+  printerPaperWidthMm: z.union([z.literal(58), z.literal(80)]).optional(),
+  printerCodepage: z.enum(["CP437", "CP850", "CP858", "CP1252"]).optional(),
+  printerColumns: z.number().int().min(20).max(64).nullable().optional(),
+  // How the server reaches the thermal printer: USB attached to the server,
+  // or a network printer (raw ESC/POS over TCP, normally port 9100).
+  printerConnection: z.enum(["USB", "NETWORK"]).optional(),
+  printerHost: z
+    .string()
+    .trim()
+    .max(253)
+    .regex(/^[A-Za-z0-9.-]+$/, "Use an IP address or host name")
+    .nullable()
+    .optional(),
+  printerPort: z.number().int().min(1).max(65535).optional(),
+  // Windows USB printing: installed Windows printer queue name. Null/blank
+  // auto-detects a POS/thermal queue (else the Windows default printer).
+  printerName: z.string().trim().max(255).nullable().optional(),
+});
+export type BranchSettingsDto = z.infer<typeof branchSettingsSchema>;
